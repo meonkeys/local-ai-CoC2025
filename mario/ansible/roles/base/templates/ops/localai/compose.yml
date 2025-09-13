@@ -1,0 +1,19 @@
+# https://localai.io/basics/container/
+services:
+  api:
+    image: localai/localai:latest-aio-gpu-nvidia-cuda-12
+    runtime: nvidia
+    volumes:
+      - /data/localai/models:/models:cached
+    labels:
+      traefik.enable: true
+      traefik.http.routers.localai-https.entrypoints: websecure
+      traefik.http.routers.localai-https.rule: Host(`localai.{{ lookup('env', 'MARIO_DOMAIN_NAME') }}`)
+      traefik.http.routers.localai-https.tls.certresolver: myresolver
+    networks:
+      - traefik_default
+    restart: unless-stopped
+
+networks:
+  traefik_default:
+    external: true

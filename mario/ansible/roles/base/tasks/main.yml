@@ -1,0 +1,161 @@
+---
+- name: Configure apt cache
+  apt:
+    cache_valid_time: 86400
+    update_cache: yes
+
+- name: Install packages
+  apt:
+    name:
+      - docker.io
+      - docker-buildx
+      - docker-compose-v2
+      # `ubuntu-drivers-common` provides the `ubuntu-drivers` command. This
+      # command makes it easier to query or install the many packages necessary
+      # for NVIDIA support
+      - ubuntu-drivers-common
+      # I got these package names by enabling `ubuntu-drivers install --gpgpu`
+      # in the `Install Nvidia Driver` task below and examining its output. Apt
+      # also logged the exact packages installed in `/var/log/apt/history.log`.
+      - libnvidia-cfg1-570-server
+      - libnvidia-compute-570-server
+      - nvidia-compute-utils-570-server
+      - nvidia-firmware-570-server-570.158.01
+      - nvidia-headless-no-dkms-570-server
+      - nvidia-kernel-common-570-server
+      - nvidia-kernel-source-570-server
+      # FIXME - needed?
+      #- nvidia-container-runtime
+      - nvidia-kernel-common-570-server
+      # These packages are not installed by `ubuntu-drivers`.
+      - nvtop
+      # This package provides `nvidia-smi`, the "NVIDIA System Management
+      # Interface" program.
+      - nvidia-utils-570-server
+      # This package provides user-space stuff.
+      # https://ubuntu.com/server/docs/nvidia-drivers-installation says: "After
+      # installing the correct kernel modules (see the relevant section of this
+      # document), install the correct driver metapackage"
+      - nvidia-driver-570-server
+    state: present
+
+# written out...
+# apt install docker.io docker-buildx docker-compose-v2 ubuntu-drivers-common libnvidia-cfg1-570-server libnvidia-compute-570-server nvidia-compute-utils-570-server nvidia-firmware-570-server-570.158.01 nvidia-headless-no-dkms-570-server nvidia-kernel-common-570-server nvidia-kernel-source-570-server nvidia-kernel-common-570-server nvidia-utils-570-server nvidia-driver-570-server
+
+- name: Remove packages
+  apt:
+    name:
+      - landscape-common
+      - docker-compose
+    state: absent
+    purge: yes
+
+- name: Nvidia Driver Installed
+  stat:
+    path: /proc/driver/nvidia/version
+  register: nvidia_driver
+
+- name: Install Nvidia Driver
+  debug:
+    msg: "Nvidia driver not installed"
+  when: not nvidia_driver.stat.exists
+
+- name: Install Nvidia GPG Keyring
+  copy:
+    src: nvidia-container-toolkit-keyring.gpg
+    dest: /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg
+
+- name: Configure Nvidia Container Toolkit Apt Repository
+  copy:
+    src: nvidia-container-toolkit.list
+    dest: /etc/apt/sources.list.d/nvidia-container-toolkit.list
+  notify:
+    - update apt package index
+
+- name: Enable service
+  service:
+    name: docker.service
+    state: started
+    enabled: yes
+
+- name: Install config file
+  copy:
+    src: docker-daemon.json
+    dest: /etc/docker/daemon.json
+    backup: yes
+  notify:
+    - restart docker
+
+- name: Install packages we couldn't install earlier
+  apt:
+    update_cache: yes
+    name:
+      - nvidia-container-toolkit
+  notify:
+    - restart docker
+
+# for HTTP/3
+# see https://github.com/traefik/traefik/issues/9272
+# and https://github.com/quic-go/quic-go/wiki/UDP-Buffer-Sizes
+- name: increase UDP read buffer limits
+  sysctl:
+    name: net.core.rmem_max
+    value: '26214400'
+
+# for HTTP/3
+# see https://github.com/traefik/traefik/issues/9272
+# and https://github.com/quic-go/quic-go/wiki/UDP-Buffer-Sizes
+- name: increase UDP write buffer limits
+  sysctl:
+    name: net.core.wmem_max
+    value: '26214400'
+
+- name: Create root-owned service directories
+  file:
+    path: "{{ item }}"
+    state: directory
+  with_items:
+    - /data
+    - /data/traefik
+    - /data/traefik/etc
+    - /data/ollama
+    - /data/khoj
+    - /data/khoj/db
+    - /data/khoj/search
+    - /data/khoj/config
+    - /data/khoj/models
+    - /data/localai
+    - /data/localai/models
+    - /root/ops
+    - /root/ops/traefik
+    - /root/ops/ollama
+    - /root/ops/invokeai
+    - /root/ops/khoj
+    - /root/ops/localai
+
+- name: Process and sync service configs
+  template:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+  loop:
+    - { src: 'ops/traefik/compose.yml', dest: '/root/ops/traefik/compose.yml' }
+    - { src: 'ops/ollama/compose.yml', dest: '/root/ops/ollama/compose.yml' }
+    - { src: 'ops/invokeai/compose.yml', dest: '/root/ops/invokeai/compose.yml' }
+    - { src: 'ops/khoj/compose.yml', dest: '/root/ops/khoj/compose.yml' }
+    - { src: 'ops/localai/compose.yml', dest: '/root/ops/localai/compose.yml' }
+
+- name: Install docker-compose shortcut script
+  copy:
+    src: dc.sh
+    dest: /usr/local/sbin/dc
+    owner: root
+    group: root
+    mode: 0755
+
+- name: Install dc Bash completion
+  copy:
+    src: dc-bash-completion
+    dest: /usr/share/bash-completion/completions/dc
+    owner: root
+    group: root
+    mode: 0644

@@ -1,0 +1,343 @@
+<meta lang="en-us" charset="utf-8">
+<!--
+<link rel="stylesheet" href="slate.css">
+-->
+<link rel="stylesheet" href="light.css">
+
+# Local Offline AI
+
+Talk by Adam Monsen at Apache Community Over Code NA 2025.
+
+![](C-o-C-logo.png)
+
+Speaker bio:
+
+> Adam is a kind and savvy open source enthusiast. He is an adept coder, builder, producer, debugger, architect, leader, manager, lecturer, author, administrator, CISO, and CTO. He has logged professional successes in markets of all maturities, sizes, and scales, from startups to big enterprise. He's most proud of his family, growing [Mifos](https://mifos.org), founding [SeaGL](https://seagl.org), selling [C-SATS](https://csats.com), and self-publishing [his book about self-hosting](https://selfhostbook.com).
+>
+
+Talk abstract:
+
+> Join Adam's talk to learn how to stand up offline AI models for powerful and privacy-friendly advanced interactions with your own data. Chat with your documents, generate ideas, and pair with a virtual programmer. Take these techniques to the workplace to supercharge your business without sacrificing its data. Together we'll explore several methods for setting up models and interacting with them through both end-user and developer-level interfaces.
+>
+
+![](C-o-C-gradient-color-bar.jpg)
+
+<details>
+<summary>Code of conduct</summary>
+
+* follow https://communityovercode.org/conduct/
+* be present, have fun, share!
+* please save ideological & existensial discussions for the hallway track
+* be kind, be curious, raise your hand when you think "yes, and"
+* slow me down if I'm going too fast
+* conflict? don't strive to "win", strive to understand
+* taking notes on a device? try staying offline
+* online? be picky about search results/sources/prompts/etc. and be prepared to share them
+
+</details>
+
+## Cloud vs. local
+
+### Cloud
+
+* quick scaling, infrastructure as code
+* great for a one-off training (but who does that?), terrible for sparse-use online AI services
+* effective costing is complex
+* (auto)scaling is complex
+* many steps to get productive
+    * find virtual machine type
+    * compare features & costs of different virtual machine options
+    * configure firewall
+    * configure billing
+    * confirm identity with government-issue ID
+    * request service quota increase
+    * pay one-time setup fee
+    * deal with a dozen emails about cost anomaly detection
+    * deal with capacity issues when the instance type you want is exhausted
+* different clouds, different gotchas
+* never offline, obviously
+* OpEx
+
+### Local
+
+* aka "on premise"
+* private, offline (these are options w/local, at least)
+* cheaper over time (~weeks to recover investment cost for AI workloads)
+* best for tinkering: e.g. measure/watch power usage
+* scale is scoped "...to what’s reasonable for a small group. A bare metal server can scale (to a degree) within its box. It can scale automatically by using more or less power according to compute demand, and manually when you upgrade hardware components (say, adding another hard drive)."
+* CapEx
+
+!!! note
+    Also consider hybrid local+cloud. Not covered in this talk, but also useful and interesting.
+
+## Terminology
+
+We'll focus on the bolded terms.
+
+* **chat** / text generation
+* **image generation**
+* embedding, vision, tools, thinking/reasoning, multi-modal, structured output
+* tools
+    * function calls (the LLM generates code to call a function)
+    * MCP servers
+* RAG
+* streaming (watch tokens appear as they are generated)
+* model parameters
+* agents
+* CPU, GPU, APU, NPU, TPU
+
+## Platforms
+
+All free / open source.
+
+* Ollama – easily run models (no image gen)
+* LocalAI – same, web UI, image gen
+* vLLM – another easy, fast model runner
+* InvokeAI – image gen studio
+    * generate images
+    * upscale
+    * modify images
+
+Ollama, LocalAI, and vLLM can be used as OpenAI-compatible model API servers.
+
+## Clients
+
+All free / open source.
+
+* Nextcloud Assistant: point at your own LocalAI or ollama instance. From their readme:
+    * Summarize
+    * Extract topics
+    * Generate a headline
+    * Get an answer from a free prompt
+    * Reformulate
+    * Context writer: Generate text with a specified style. The style can be described or provided via an example text.
+    * Chat with AI
+* Khoj – chat, search, docs
+* GPT4All
+* Python, via openai APIs
+
+## Server setup
+
+Stand up local bare metal (yay!) or cloud instance, then provision.
+
+### Hardware
+
+Recommended:
+
+* fast/current Intel CPU, ≥ 64GB RAM, ≥ 16 cores
+* at least 500GB SSD storage
+* recent Nvidia GPU, at least 16GB VRAM
+* high-quality SSD storage, at least 256GB
+
+I tested with bare metal / 8GB VRAM, cloud / 20GB, and cloud / 48GB VRAM GPUs.
+
+These should also work, but I didn't test them:
+
+* AMD ROCm
+* Metal (Apple GPUs)
+* Windows with Nvidia or AMD
+
+### OS
+
+I'll detail setting up a server for local offline AI using **64-bit Ubuntu 24.04 LTS server** since it is free, open, and relatively straightforward.
+All of these concepts and much of the software are also ported to other operating systems.
+
+### Provision
+
+#### 🏠 admin computer
+
+<!--
+ssh-keygen -f $HOME/.ssh/known_hosts -R mario_server
+-->
+
+```bash
+# make mario_server hostname point to server's IP address
+sudoedit /etc/hosts
+
+# test connecting via SSH
+ssh root@mario_server
+
+# set up Nvidia driver, Docker, mario (reverse proxy, services), etc.
+./provision.sh
+```
+
+#### 🚀 server
+
+```bash
+# seems to be necessary for Nvidia stuff to take effect
+reboot
+```
+
+After rebooting, `nvidia-smi` should display details about your GPU.
+
+![nvidia-smi showing Nvidia driver is installed/working nominally](nvidia-smi-driver-installed.png)
+
+#### 🌧️ cloud or 🏙️ LAN
+
+Following the _Steadfast_ method, we used `mario_server` above as a shortcut to reach our server via SSH.
+For future steps below it's handy to use a real domain name.
+Set `MARIO_DOMAIN_NAME` to that real domain name.
+I'll use `example.com` below to refer to your `MARIO_DOMAIN_NAME`.
+Make sure DNS resolves properly, e.g. make an `A` record for `*.example.com` pointing to the server's IPv4 address in the cloud or in your LAN.
+
+Ensure firewall allows SSH and HTTPS connections from your admin computer IPv4 address (and from any other computers that should be able to use the services).
+
+#### 🏠 admin computer
+
+```bash
+# wait a few seconds for server to come back online
+# then run provision.sh (idempotent) to confirm it is fully provisioned
+./provision.sh
+```
+
+#### 🚀 server
+
+```bash
+# reverse proxy setup
+dc traefik up -d
+
+# ollama setup
+dc ollama up -d
+dc ollama exec api ollama pull gpt-oss:20b
+dc ollama exec api ollama list
+dc ollama exec api ollama --help
+
+# localai setup
+dc localai up -d
+
+# invokeai setup
+dc invokeai up -d
+# → review hw reqs at https://invoke-ai.github.io/InvokeAI/installation/quick_start/
+# → click Models icon (looks like a 3D cube)
+# → install SD1.5, SDXL, or FLUX based on available hardware
+
+# khoj setup
+# → first, start ollama (see above), then:
+dc khoj up -d
+```
+
+#### 🏠 admin computer
+
+From admin computer or any device:
+
+1. LocalAI: visit <https://localai.example.com>
+1. InvokeAI: visit <https://invokeai.example.com>
+1. GPT4All
+    1. install on desktop/laptop
+    1. run LLMs in ollama: open GPT4All, install "custom model", use dummy API key, use API URL <https://ollama.example.com/v1/>, use model name from `ollama list`, such as `gpt-oss:20b`
+1. Nextcloud Assistant
+    1. install [assistant](https://apps.nextcloud.com/apps/assistant) and [integration](https://apps.nextcloud.com/apps/integration_openai) apps
+    1. configure at `/settings/admin/ai`
+
+## mario what?
+
+Use mario to quickly get your server ready for your own local offline AI experiments.
+
+!!! note
+    mario comes with the book [Steadfast Self-Hosting 📖](https://selfhostbook.com).
+
+mario helps you avoid this:
+
+![manual fiddling on server](console-before-destroy.png)
+
+and this:
+
+![searching nvidia.com for correct driver](driver-search.png)
+
+and this:
+
+![htop showing CPUs are pegged, not GPUs](htop-all-CPU.png)
+
+and this:
+
+![nvtop: GPU not in use](nvtop-not-using-GPU.png)
+
+## InvokeAI setup
+
+Navigate to `https://invokeai.example.com`, click Models icon (looks like a 3D cube), install SD1.5, SDXL, or FLUX based on [available hardware](https://invoke-ai.github.io/InvokeAI/installation/quick_start/).
+
+![InvokeAI loading models](invokeai-models.webm)
+
+## InvokeAI demo
+
+* Prompt: "beautiful sketch of a puppy, cute, smiling, big ears, pencil drawing"
+* using StableDiffusion 1.5 starter models
+* hardware: Nvidia GeForce RTX 3050 with 8GB VRAM
+
+![InvokeAI generating an image](invokeai-puppy.webm)
+
+GPU activity while that puppy is being magicked:
+
+![nvtop while InvokeAI is generating an image](nvtop-using-GPU-invokeai.webm)
+
+## Python example
+
+```python
+from openai import OpenAI
+
+client = OpenAI(
+    api_key = 'foo',
+    base_url = 'https://ollama.example.com',
+)
+
+prompt = 'What is 2 times 2?'
+messages = [{"role": "user", "content": prompt}]
+
+stream = client.chat.completions.create(
+    messages = messages, model = 'gemma3:4b', stream = True,
+)
+
+for chunk in stream:
+    thisText = chunk.choices[0].delta.content or ""
+    print(thisText, end="")
+```
+
+## Models
+
+* "gpt-4" (comes with LocalAI AIO image)
+    * actually hermes-2-pro-mistral if using GPU
+    * actually phi-2 if using CPU
+* deepseek-r1-distill-llama-8b
+    * verbose and generally higher quality
+    * "reasoning" model distilled from full R-1
+    * can solve some problems "gpt-4" cannot
+    * can get stuck ruminating
+* stablediffusion
+    * good starter model for image generation
+* whisper
+    * state of the art speech to text
+
+See also:
+
+* [LocalAI model name mappings](https://localai.io/basics/container/#all-in-one-images)
+* [Ollama model list](https://ollama.com/models)
+
+!!! note
+    AI model/framework/app devs seem to really _really_ love anime. 🤷
+
+## thank you!
+
+Thank you Community Over Code organizers!
+You've all been so kind, helpful, and generous with your time.
+
+Thank you Brian, Ruth, Gavin, Nick, Rich, Daniel, **you**, and everyone else!
+
+💞
+
+## Resources for maintaining this document
+
+* [Markdeep features](https://casual-effects.com/markdeep/features.md.html)
+    * [raw Markdown of same](https://casual-effects.com/markdeep/features.md.html?noformat)
+    * `markdeep.js` is a good local/offline syntax reference
+* [asciiflow - ASCII drawing tool](http://asciiflow.com/)
+
+<!--
+vim: ft=markdown
+-->
+<!-- Markdeep: --><style class="fallback">body{visibility:hidden;white-space:pre;font-family:monospace}</style><script src="markdeep.js"></script><script>window.alreadyProcessedMarkdeep||(document.body.style.visibility="visible")</script>
+<script>
+markdeepOptions = {
+  tocStyle: 'auto',
+  detectMath: false
+};
+</script>

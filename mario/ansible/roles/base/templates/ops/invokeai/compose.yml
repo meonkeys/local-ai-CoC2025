@@ -1,0 +1,16 @@
+services:
+  api:
+    image: ghcr.io/invoke-ai/invokeai
+    runtime: nvidia
+    labels:
+      traefik.enable: true
+      traefik.http.routers.invokeai-https.entrypoints: websecure
+      traefik.http.routers.invokeai-https.rule: Host(`invokeai.{{ lookup('env', 'MARIO_DOMAIN_NAME') }}`)
+      traefik.http.routers.invokeai-https.tls.certresolver: myresolver
+      traefik.http.services.invokeai.loadbalancer.server.port: 9090
+    networks:
+      - traefik_default
+    restart: unless-stopped
+networks:
+  traefik_default:
+    external: true

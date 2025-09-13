@@ -1,0 +1,8 @@
+---
+- hosts: all
+  # huge speedup: skip gathering info about hardware, network interfaces, etc
+  # see https://docs.ansible.com/ansible/glossary.html#term-gather-facts-boolean
+  gather_facts: no
+  # it's faster to enable only a single role
+  roles:
+    - base

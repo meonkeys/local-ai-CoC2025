@@ -1,0 +1,11 @@
+{
+    "log-opts": {
+        "max-size": "50m"
+    },
+    "runtimes": {
+        "nvidia": {
+            "args": [],
+            "path": "nvidia-container-runtime"
+        }
+    }
+}

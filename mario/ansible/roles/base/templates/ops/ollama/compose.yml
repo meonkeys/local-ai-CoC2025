@@ -1,0 +1,17 @@
+services:
+  api:
+    image: ollama/ollama
+    runtime: nvidia
+    volumes:
+      - /data/ollama:/root/.ollama
+    labels:
+      traefik.enable: true
+      traefik.http.routers.ollama-https.entrypoints: websecure
+      traefik.http.routers.ollama-https.rule: Host(`ollama.{{ lookup('env', 'MARIO_DOMAIN_NAME') }}`)
+      traefik.http.routers.ollama-https.tls.certresolver: myresolver
+    networks:
+      - traefik_default
+    restart: unless-stopped
+networks:
+  traefik_default:
+    external: true
